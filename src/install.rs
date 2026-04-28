@@ -7,7 +7,7 @@
 //! 配布先でユーザーが追加パッケージを後入れすることも可能。
 //! ppb はあくまで「初期同梱」のための仕組み。
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
 use crate::config::{BuildConfig, TargetOs};

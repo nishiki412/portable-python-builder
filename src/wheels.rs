@@ -10,7 +10,7 @@
 //!     wheelhouse モードでは配布先で `python -m pip install --no-index
 //!     --find-links wheels/ ...` が使える。
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -43,10 +43,11 @@ pub fn collect_requirements(cfg: &BuildConfig) -> Result<Vec<String>> {
 }
 
 /// 展開済み PBS Python の pip 起動コマンドを作る。
-/// pip が未初期化なら同じ Python の ensurepip で有効化する。
+/// pip が未初期化なら同じ Python の ensurepip で有効化し、最初に pip 自体も更新する。
 pub fn bundled_pip_command(python_dir: &Path, os: TargetOs) -> Result<Command> {
     let python = bundled_python_path(python_dir, os);
     ensure_bundled_pip(&python)?;
+    upgrade_bundled_pip(&python)?;
 
     let mut c = Command::new(python);
     c.args(["-m", "pip"]);
@@ -76,15 +77,25 @@ fn ensure_bundled_pip(python: &Path) -> Result<()> {
             )
         })?;
     if !ensure_status.success() {
-        bail!(
-            "ダウンロードした Python の ensurepip が失敗しました (exit: {ensure_status})"
-        );
+        bail!("ダウンロードした Python の ensurepip が失敗しました (exit: {ensure_status})");
     }
 
     if !command_ok(Command::new(python).args(["-m", "pip", "--version"])) {
         bail!("ダウンロードした Python で pip を有効化できませんでした");
     }
 
+    Ok(())
+}
+
+fn upgrade_bundled_pip(python: &Path) -> Result<()> {
+    tracing::info!("バンドル内 pip を更新中");
+    let status = Command::new(python)
+        .args(["-m", "pip", "install", "--upgrade", "pip"])
+        .status()
+        .context("バンドル内 pip の更新に失敗")?;
+    if !status.success() {
+        bail!("バンドル内 pip の更新が失敗しました (exit: {status})");
+    }
     Ok(())
 }
 

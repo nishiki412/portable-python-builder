@@ -4,7 +4,7 @@
 //! 早期に異常値を弾く。バリデーションが通った後の値は他モジュールから
 //! 「正しい」前提で扱える。
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -176,7 +176,10 @@ impl BuildConfig {
         // PBS が公開しているのは X.Y.Z 形式のみ。3 要素 + すべて整数を要求する。
         let parts: Vec<&str> = self.python.version.split('.').collect();
         if parts.len() != 3 || parts.iter().any(|p| p.parse::<u32>().is_err()) {
-            bail!("python.version は X.Y.Z 形式である必要があります: {}", self.python.version);
+            bail!(
+                "python.version は X.Y.Z 形式である必要があります: {}",
+                self.python.version
+            );
         }
         Ok(())
     }

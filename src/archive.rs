@@ -12,24 +12,18 @@ pub fn zip_dir(src: &Path, dest: &Path) -> Result<()> {
     if dest.exists() {
         std::fs::remove_file(dest).ok();
     }
-    let file = std::fs::File::create(dest)
-        .with_context(|| format!("zip 作成: {}", dest.display()))?;
+    let file =
+        std::fs::File::create(dest).with_context(|| format!("zip 作成: {}", dest.display()))?;
     let mut zip = zip::ZipWriter::new(file);
 
-    let base = src
-        .parent()
-        .unwrap_or_else(|| Path::new(""));
+    let base = src.parent().unwrap_or_else(|| Path::new(""));
     walk(src, base, &mut zip)?;
 
     zip.finish()?;
     Ok(())
 }
 
-fn walk(
-    dir: &Path,
-    base: &Path,
-    zip: &mut zip::ZipWriter<std::fs::File>,
-) -> Result<()> {
+fn walk(dir: &Path, base: &Path, zip: &mut zip::ZipWriter<std::fs::File>) -> Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
