@@ -88,7 +88,7 @@ pub fn latest_python_version_from_assets(
 
     for name in asset_names {
         if !name.starts_with(&prefix)
-            || !name.contains(target)
+            || !asset_matches_target(name, target)
             || !name.ends_with("-install_only.tar.gz")
         {
             continue;
@@ -161,7 +161,7 @@ fn pick_asset<'a>(release: &'a GhRelease, version: &str, target: &str) -> Result
         if !n.ends_with("-install_only.tar.gz") {
             continue;
         }
-        if !n.contains(target) {
+        if !asset_matches_target(n, target) {
             continue;
         }
         if !n.starts_with(&prefix) {
@@ -176,6 +176,12 @@ fn pick_asset<'a>(release: &'a GhRelease, version: &str, target: &str) -> Result
             release.tag_name
         )
     })
+}
+
+fn asset_matches_target(asset_name: &str, target: &str) -> bool {
+    asset_name
+        .strip_suffix("-install_only.tar.gz")
+        .is_some_and(|stem| stem.ends_with(&format!("-{target}")))
 }
 
 /// PBS アーカイブのキャッシュ先を決定する。
@@ -259,6 +265,36 @@ mod tests {
         assert_eq!(
             latest_python_version_from_assets(&assets, "3.12", "x86_64-pc-windows-msvc"),
             Some("3.12.7".to_string())
+        );
+    }
+
+    #[test]
+    fn does_not_match_freethreaded_when_normal_target_requested() {
+        let assets = [
+            "cpython-3.14.4+20260414-x86_64-unknown-linux-gnu-freethreaded-install_only.tar.gz",
+            "cpython-3.14.3+20260414-x86_64-unknown-linux-gnu-install_only.tar.gz",
+        ];
+
+        assert_eq!(
+            latest_python_version_from_assets(&assets, "3.14", "x86_64-unknown-linux-gnu"),
+            Some("3.14.3".to_string())
+        );
+    }
+
+    #[test]
+    fn matches_freethreaded_as_distinct_target() {
+        let assets = [
+            "cpython-3.14.3+20260414-x86_64-unknown-linux-gnu-install_only.tar.gz",
+            "cpython-3.14.4+20260414-x86_64-unknown-linux-gnu-freethreaded-install_only.tar.gz",
+        ];
+
+        assert_eq!(
+            latest_python_version_from_assets(
+                &assets,
+                "3.14",
+                "x86_64-unknown-linux-gnu-freethreaded"
+            ),
+            Some("3.14.4".to_string())
         );
     }
 

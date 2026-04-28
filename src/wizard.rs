@@ -14,6 +14,23 @@ use crate::i18n::{I18n, Language};
 const DEFAULT_BUNDLE_NAME: &str = "Python";
 const DEFAULT_OUTPUT_DIR: &str = "./dist";
 const PYTHON_LINES: [&str; 6] = ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"];
+const FREETHREADED_LINES: [&str; 2] = ["3.13", "3.14"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PythonSelection {
+    line: &'static str,
+    freethreaded: bool,
+}
+
+impl PythonSelection {
+    fn label(self) -> String {
+        if self.freethreaded {
+            format!("{} latest (freethreaded, Advanced)", self.line)
+        } else {
+            format!("{} latest", self.line)
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TargetPlatform {
@@ -68,9 +85,10 @@ pub async fn run(output: PathBuf) -> Result<()> {
     let target_platform = select_target_platform(&theme, &i18n)?;
     let target = target_triple(target_platform);
 
-    let python_line = select_python_line(&theme, &i18n)?;
+    let python = select_python(&theme, &i18n)?;
     let preset = select_preset(&theme, &i18n)?;
-    let optional_features = select_optional_features(&theme, &i18n)?;
+    let optional_features = select_optional_features(&theme, &i18n, python.freethreaded)?;
+    confirm_freethreaded_notebook(&theme, &i18n, python.freethreaded, &optional_features)?;
     let additional_mode = select_additional_packages_mode(&theme, &i18n)?;
 
     let mut requirements = package_requirements(preset, &optional_features);
@@ -90,15 +108,20 @@ pub async fn run(output: PathBuf) -> Result<()> {
     };
 
     let output_format = select_output_format(&theme, &i18n)?;
+    let target = if python.freethreaded {
+        format!("{target}-freethreaded")
+    } else {
+        target
+    };
 
     println!(
         "{}",
         i18n.format(
             "resolving_python",
-            &[("line", python_line.to_string()), ("target", target.clone())]
+            &[("line", python.label()), ("target", target.clone())]
         )
     );
-    let python_version = crate::pbs::resolve_latest_python_version(python_line, &target).await?;
+    let python_version = crate::pbs::resolve_latest_python_version(python.line, &target).await?;
 
     let cfg = build_config(
         bundle_name,
@@ -122,7 +145,10 @@ pub async fn run(output: PathBuf) -> Result<()> {
 
     if output.exists()
         && !Confirm::with_theme(&theme)
-            .with_prompt(i18n.format("overwrite.prompt", &[("path", output.display().to_string())]))
+            .with_prompt(i18n.format(
+                "overwrite.prompt",
+                &[("path", output.display().to_string())],
+            ))
             .default(false)
             .interact()?
     {
@@ -172,17 +198,26 @@ fn select_target_platform(theme: &ColorfulTheme, i18n: &I18n) -> Result<TargetPl
     })
 }
 
-fn select_python_line(theme: &ColorfulTheme, i18n: &I18n) -> Result<&'static str> {
-    let choices: Vec<String> = PYTHON_LINES
+fn select_python(theme: &ColorfulTheme, i18n: &I18n) -> Result<PythonSelection> {
+    let normal = PYTHON_LINES.iter().map(|line| PythonSelection {
+        line: *line,
+        freethreaded: false,
+    });
+    let advanced = FREETHREADED_LINES.iter().map(|line| PythonSelection {
+        line: *line,
+        freethreaded: true,
+    });
+    let selections: Vec<PythonSelection> = normal.chain(advanced).collect();
+    let choices: Vec<String> = selections
         .iter()
-        .map(|line| format!("{line} latest"))
+        .map(|selection| selection.label())
         .collect();
     let selected = Select::with_theme(theme)
         .with_prompt(i18n.tr("python_line.prompt"))
         .items(&choices)
         .default(3)
         .interact()?;
-    Ok(PYTHON_LINES[selected])
+    Ok(selections[selected])
 }
 
 fn select_preset(theme: &ColorfulTheme, i18n: &I18n) -> Result<Preset> {
@@ -207,9 +242,18 @@ fn select_preset(theme: &ColorfulTheme, i18n: &I18n) -> Result<Preset> {
     })
 }
 
-fn select_optional_features(theme: &ColorfulTheme, i18n: &I18n) -> Result<Vec<OptionalFeature>> {
+fn select_optional_features(
+    theme: &ColorfulTheme,
+    i18n: &I18n,
+    freethreaded: bool,
+) -> Result<Vec<OptionalFeature>> {
+    let notebook_label = if freethreaded {
+        i18n.tr("feature.notebook.freethreaded").to_string()
+    } else {
+        i18n.tr("feature.notebook").to_string()
+    };
     let choices = [
-        i18n.tr("feature.notebook").to_string(),
+        notebook_label,
         i18n.tr("feature.streamlit").to_string(),
         i18n.tr("feature.measurement").to_string(),
         i18n.tr("feature.dev").to_string(),
@@ -229,6 +273,27 @@ fn select_optional_features(theme: &ColorfulTheme, i18n: &I18n) -> Result<Vec<Op
             _ => OptionalFeature::GuiTools,
         })
         .collect())
+}
+
+fn confirm_freethreaded_notebook(
+    theme: &ColorfulTheme,
+    i18n: &I18n,
+    freethreaded: bool,
+    optional_features: &[OptionalFeature],
+) -> Result<()> {
+    if !freethreaded || !optional_features.contains(&OptionalFeature::Notebook) {
+        return Ok(());
+    }
+
+    if Confirm::with_theme(theme)
+        .with_prompt(i18n.tr("freethreaded_notebook.confirm"))
+        .default(false)
+        .interact()?
+    {
+        Ok(())
+    } else {
+        bail!("{}", i18n.tr("cancelled"));
+    }
 }
 
 fn select_additional_packages_mode(
@@ -320,16 +385,8 @@ fn build_config(
 fn print_summary(cfg: &BuildConfig, output: &PathBuf, i18n: &I18n) {
     println!();
     println!("{}", i18n.tr("summary.title"));
-    println!(
-        "  {}: {}",
-        i18n.tr("summary.config_file"),
-        output.display()
-    );
-    println!(
-        "  {}: {}",
-        i18n.tr("summary.bundle_name"),
-        cfg.bundle.name
-    );
+    println!("  {}: {}", i18n.tr("summary.config_file"), output.display());
+    println!("  {}: {}", i18n.tr("summary.bundle_name"), cfg.bundle.name);
     println!(
         "  {}: {}",
         i18n.tr("summary.output_dir"),
@@ -419,7 +476,7 @@ fn target_triple(platform: TargetPlatform) -> String {
 mod tests {
     use super::{
         build_config, package_requirements, target_triple, OptionalFeature, OutputFormat, Preset,
-        TargetPlatform,
+        PythonSelection, TargetPlatform,
     };
     use crate::config::{ArchiveFormat, DependencyMode};
 
@@ -478,5 +535,15 @@ mod tests {
         assert_eq!(cfg.wrapper.name, "python");
         assert_eq!(cfg.wrapper.entry_script, None);
         assert_eq!(cfg.archive.format, ArchiveFormat::None);
+    }
+
+    #[test]
+    fn labels_freethreaded_as_advanced_python_selection() {
+        let selection = PythonSelection {
+            line: "3.14",
+            freethreaded: true,
+        };
+
+        assert_eq!(selection.label(), "3.14 latest (freethreaded, Advanced)");
     }
 }

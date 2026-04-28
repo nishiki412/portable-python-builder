@@ -26,6 +26,8 @@ version = "3.12.7"
 #   aarch64-unknown-linux-gnu
 #   x86_64-apple-darwin
 #   aarch64-apple-darwin
+# Advanced: freethreaded は末尾に -freethreaded を付ける
+#   x86_64-unknown-linux-gnu-freethreaded
 target = "x86_64-pc-windows-msvc"
 # python-build-standalone のリリースタグ（YYYYMMDD）でピン留めする場合に指定
 # 空文字列なら最新リリースを自動取得
@@ -169,7 +171,7 @@ impl BuildConfig {
             bail!(
                 "サポート外の python.target: {} (有効値: x86_64-pc-windows-msvc, \
                  x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, \
-                 x86_64-apple-darwin, aarch64-apple-darwin)",
+                 x86_64-apple-darwin, aarch64-apple-darwin, または各 target の -freethreaded)",
                 self.python.target
             );
         }
@@ -208,8 +210,9 @@ pub enum TargetOs {
 /// 現状のサポート対象 target triple。PBS install_only ビルドが提供している
 /// 主要プラットフォームに合わせている。
 fn is_supported_target(t: &str) -> bool {
+    let base = t.strip_suffix("-freethreaded").unwrap_or(t);
     matches!(
-        t,
+        base,
         "x86_64-pc-windows-msvc"
             | "x86_64-unknown-linux-gnu"
             | "aarch64-unknown-linux-gnu"

@@ -11,19 +11,10 @@
 //!     --find-links wheels/ ...` が使える。
 
 use anyhow::{bail, Context, Result};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::config::{BuildConfig, TargetOs};
-
-/// "3.12.7" -> ("3", "12") を取り出す。`--python-version` 用。
-pub fn python_xy(version: &str) -> Result<(String, String)> {
-    let parts: Vec<&str> = version.split('.').collect();
-    if parts.len() < 2 {
-        bail!("python.version が X.Y.Z 形式ではない: {version}");
-    }
-    Ok((parts[0].into(), parts[1].into()))
-}
 
 /// 設定 -> 要件リスト（inline と requirements_file をマージ）。
 pub fn collect_requirements(cfg: &BuildConfig) -> Result<Vec<String>> {
@@ -54,7 +45,7 @@ pub fn bundled_pip_command(python_dir: &Path, os: TargetOs) -> Result<Command> {
     Ok(c)
 }
 
-fn bundled_python_path(python_dir: &Path, os: TargetOs) -> std::path::PathBuf {
+pub fn bundled_python_path(python_dir: &Path, os: TargetOs) -> PathBuf {
     match os {
         TargetOs::Windows => python_dir.join("python.exe"),
         TargetOs::Linux | TargetOs::Macos => python_dir.join("bin").join("python3"),

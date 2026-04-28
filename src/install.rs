@@ -9,22 +9,40 @@
 
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::config::{BuildConfig, TargetOs};
 
 /// 配布先 OS / Python バージョンに対応する site-packages ディレクトリ。
-/// PBS install_only レイアウトに準拠:
-///   - Windows: python/Lib/site-packages
-///   - Unix系:  python/lib/python{X}.{Y}/site-packages
-pub fn site_packages_path(python_dir: &Path, os: TargetOs, version: &str) -> Result<PathBuf> {
-    let (x, y) = crate::wheels::python_xy(version)?;
-    Ok(match os {
-        TargetOs::Windows => python_dir.join("Lib").join("site-packages"),
-        TargetOs::Linux | TargetOs::Macos => python_dir
-            .join("lib")
-            .join(format!("python{x}.{y}"))
-            .join("site-packages"),
-    })
+/// 通常版 / freethreaded 版で `python3.14` / `python3.14t` のように差が出るため、
+/// レイアウトを推測せず、展開済み Python の sysconfig に問い合わせる。
+pub fn site_packages_path(python_dir: &Path, os: TargetOs) -> Result<PathBuf> {
+    let python = crate::wheels::bundled_python_path(python_dir, os);
+    let output = Command::new(&python)
+        .args([
+            "-c",
+            "import sysconfig; print(sysconfig.get_path('purelib'), end='')",
+        ])
+        .output()
+        .with_context(|| {
+            format!(
+                "ダウンロードした Python を実行できません: {}\n  \
+                 ホスト側 Python は使用しません。target OS/CPU がこのビルド機で実行可能か確認してください",
+                python.display()
+            )
+        })?;
+    if !output.status.success() {
+        bail!(
+            "ダウンロードした Python から site-packages を取得できませんでした (exit: {})",
+            output.status
+        );
+    }
+    let path = String::from_utf8(output.stdout).context("site-packages path is not utf-8")?;
+    let path = path.trim();
+    if path.is_empty() {
+        bail!("ダウンロードした Python が空の site-packages path を返しました");
+    }
+    Ok(PathBuf::from(path))
 }
 
 /// preinstall: wheel を取得し、対象 site-packages に展開する。
@@ -35,7 +53,7 @@ pub fn preinstall_into_bundle(cfg: &BuildConfig, python_dir: &Path, os: TargetOs
         return Ok(());
     }
 
-    let site = site_packages_path(python_dir, os, &cfg.python.version)?;
+    let site = site_packages_path(python_dir, os)?;
     std::fs::create_dir_all(&site)?;
 
     // ダウンロードした Python 自身の pip を使う。ホスト側 Python / pip は使用しない。
