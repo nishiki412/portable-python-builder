@@ -7,6 +7,7 @@
 mod archive;
 mod cli;
 mod config;
+mod i18n;
 mod install;
 mod pbs;
 mod wheels;

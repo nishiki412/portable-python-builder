@@ -9,9 +9,11 @@ use crate::config::{
     ArchiveFormat, ArchiveSection, BuildConfig, BundleSection, DependenciesSection, DependencyMode,
     PythonSection, WrapperSection,
 };
+use crate::i18n::{I18n, Language};
 
 const DEFAULT_BUNDLE_NAME: &str = "Python";
 const DEFAULT_OUTPUT_DIR: &str = "./dist";
+const PYTHON_LINES: [&str; 6] = ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TargetOsChoice {
@@ -59,40 +61,48 @@ enum OutputFormat {
 
 pub async fn run(output: PathBuf) -> Result<()> {
     let theme = ColorfulTheme::default();
+    let lang = select_language(&theme)?;
+    let i18n = I18n::load(lang)?;
 
     let bundle_name: String = Input::with_theme(&theme)
-        .with_prompt("Bundle name")
+        .with_prompt(i18n.tr("bundle_name.prompt"))
         .default(DEFAULT_BUNDLE_NAME.to_string())
         .interact_text()?;
 
-    let target_os = select_target_os(&theme)?;
-    let cpu = select_cpu(&theme, target_os)?;
+    let target_os = select_target_os(&theme, &i18n)?;
+    let cpu = select_cpu(&theme, &i18n, target_os)?;
     let target = target_triple(target_os, cpu)?;
 
-    let python_line = select_python_line(&theme)?;
-    let preset = select_preset(&theme)?;
-    let optional_features = select_optional_features(&theme)?;
-    let additional_mode = select_additional_packages_mode(&theme)?;
+    let python_line = select_python_line(&theme, &i18n)?;
+    let preset = select_preset(&theme, &i18n)?;
+    let optional_features = select_optional_features(&theme, &i18n)?;
+    let additional_mode = select_additional_packages_mode(&theme, &i18n)?;
 
     let mut requirements = package_requirements(preset, &optional_features);
     let requirements_file = match additional_mode {
         AdditionalPackagesMode::RequirementsTxt => {
             let path: String = Input::with_theme(&theme)
-                .with_prompt("requirements.txt path")
+                .with_prompt(i18n.tr("requirements_path.prompt"))
                 .default("requirements.txt".to_string())
                 .interact_text()?;
             Some(PathBuf::from(path))
         }
         AdditionalPackagesMode::DirectInput => {
-            requirements.extend(read_direct_requirements(&theme)?);
+            requirements.extend(read_direct_requirements(&theme, &i18n)?);
             None
         }
         AdditionalPackagesMode::Skip => None,
     };
 
-    let output_format = select_output_format(&theme)?;
+    let output_format = select_output_format(&theme, &i18n)?;
 
-    println!("Resolving latest Python {python_line}.x for {target}...");
+    println!(
+        "{}",
+        i18n.format(
+            "resolving_python",
+            &[("line", python_line.to_string()), ("target", target.clone())]
+        )
+    );
     let python_version = crate::pbs::resolve_latest_python_version(python_line, &target).await?;
 
     let cfg = build_config(
@@ -105,19 +115,19 @@ pub async fn run(output: PathBuf) -> Result<()> {
     );
     cfg.validate()?;
 
-    print_summary(&cfg, &output);
+    print_summary(&cfg, &output, &i18n);
 
     if !Confirm::with_theme(&theme)
-        .with_prompt("Create this config and start build?")
+        .with_prompt(i18n.tr("confirm_build.prompt"))
         .default(true)
         .interact()?
     {
-        bail!("wizard cancelled");
+        bail!("{}", i18n.tr("cancelled"));
     }
 
     if output.exists()
         && !Confirm::with_theme(&theme)
-            .with_prompt(format!("{} already exists. Overwrite?", output.display()))
+            .with_prompt(i18n.format("overwrite.prompt", &[("path", output.display().to_string())]))
             .default(false)
             .interact()?
     {
@@ -132,10 +142,23 @@ pub async fn run(output: PathBuf) -> Result<()> {
     crate::pbs::build_bundle(cfg, false).await
 }
 
-fn select_target_os(theme: &ColorfulTheme) -> Result<TargetOsChoice> {
+fn select_language(theme: &ColorfulTheme) -> Result<Language> {
+    let choices = ["English", "日本語"];
+    let selected = Select::with_theme(theme)
+        .with_prompt("Language / 言語")
+        .items(choices)
+        .default(0)
+        .interact()?;
+    Ok(match selected {
+        1 => Language::Japanese,
+        _ => Language::English,
+    })
+}
+
+fn select_target_os(theme: &ColorfulTheme, i18n: &I18n) -> Result<TargetOsChoice> {
     let choices = ["Windows", "Linux", "macOS"];
     let selected = Select::with_theme(theme)
-        .with_prompt("Target OS")
+        .with_prompt(i18n.tr("target_os.prompt"))
         .items(choices)
         .default(0)
         .interact()?;
@@ -146,14 +169,14 @@ fn select_target_os(theme: &ColorfulTheme) -> Result<TargetOsChoice> {
     })
 }
 
-fn select_cpu(theme: &ColorfulTheme, os: TargetOsChoice) -> Result<CpuChoice> {
+fn select_cpu(theme: &ColorfulTheme, i18n: &I18n, os: TargetOsChoice) -> Result<CpuChoice> {
     let choices: &[&str] = if os == TargetOsChoice::Windows {
         &["x86_64"]
     } else {
         &["x86_64", "aarch64"]
     };
     let selected = Select::with_theme(theme)
-        .with_prompt("CPU architecture")
+        .with_prompt(i18n.tr("cpu.prompt"))
         .items(choices)
         .default(0)
         .interact()?;
@@ -163,25 +186,30 @@ fn select_cpu(theme: &ColorfulTheme, os: TargetOsChoice) -> Result<CpuChoice> {
     })
 }
 
-fn select_python_line(theme: &ColorfulTheme) -> Result<&'static str> {
-    let choices = ["3.10 latest", "3.11 latest", "3.12 latest"];
+fn select_python_line(theme: &ColorfulTheme, i18n: &I18n) -> Result<&'static str> {
+    let choices: Vec<String> = PYTHON_LINES
+        .iter()
+        .map(|line| format!("{line} latest"))
+        .collect();
     let selected = Select::with_theme(theme)
-        .with_prompt("Python version line")
-        .items(choices)
-        .default(2)
+        .with_prompt(i18n.tr("python_line.prompt"))
+        .items(&choices)
+        .default(3)
         .interact()?;
-    Ok(match selected {
-        0 => "3.10",
-        1 => "3.11",
-        _ => "3.12",
-    })
+    Ok(PYTHON_LINES[selected])
 }
 
-fn select_preset(theme: &ColorfulTheme) -> Result<Preset> {
-    let choices = ["Base", "Automation", "DataScience", "WebServer", "Custom"];
+fn select_preset(theme: &ColorfulTheme, i18n: &I18n) -> Result<Preset> {
+    let choices = [
+        i18n.tr("preset.base").to_string(),
+        i18n.tr("preset.automation").to_string(),
+        i18n.tr("preset.datascience").to_string(),
+        i18n.tr("preset.webserver").to_string(),
+        i18n.tr("preset.custom").to_string(),
+    ];
     let selected = Select::with_theme(theme)
-        .with_prompt("Preset")
-        .items(choices)
+        .with_prompt(i18n.tr("preset.prompt"))
+        .items(&choices)
         .default(0)
         .interact()?;
     Ok(match selected {
@@ -193,17 +221,17 @@ fn select_preset(theme: &ColorfulTheme) -> Result<Preset> {
     })
 }
 
-fn select_optional_features(theme: &ColorfulTheme) -> Result<Vec<OptionalFeature>> {
+fn select_optional_features(theme: &ColorfulTheme, i18n: &I18n) -> Result<Vec<OptionalFeature>> {
     let choices = [
-        "Notebook",
-        "Streamlit",
-        "Measurement tools",
-        "Dev tools",
-        "GUI tools",
+        i18n.tr("feature.notebook").to_string(),
+        i18n.tr("feature.streamlit").to_string(),
+        i18n.tr("feature.measurement").to_string(),
+        i18n.tr("feature.dev").to_string(),
+        i18n.tr("feature.gui").to_string(),
     ];
     let selected = MultiSelect::with_theme(theme)
-        .with_prompt("Optional features")
-        .items(choices)
+        .with_prompt(i18n.tr("optional_features.prompt"))
+        .items(&choices)
         .interact()?;
     Ok(selected
         .into_iter()
@@ -217,25 +245,32 @@ fn select_optional_features(theme: &ColorfulTheme) -> Result<Vec<OptionalFeature
         .collect())
 }
 
-fn select_additional_packages_mode(theme: &ColorfulTheme) -> Result<AdditionalPackagesMode> {
-    let choices = ["requirements.txt", "direct input", "skip"];
+fn select_additional_packages_mode(
+    theme: &ColorfulTheme,
+    i18n: &I18n,
+) -> Result<AdditionalPackagesMode> {
+    let choices = [
+        i18n.tr("additional.skip"),
+        "requirements.txt".to_string(),
+        i18n.tr("additional.direct"),
+    ];
     let selected = Select::with_theme(theme)
-        .with_prompt("Additional packages")
+        .with_prompt(i18n.tr("additional_packages.prompt"))
         .items(choices)
-        .default(2)
+        .default(0)
         .interact()?;
     Ok(match selected {
-        0 => AdditionalPackagesMode::RequirementsTxt,
-        1 => AdditionalPackagesMode::DirectInput,
+        1 => AdditionalPackagesMode::RequirementsTxt,
+        2 => AdditionalPackagesMode::DirectInput,
         _ => AdditionalPackagesMode::Skip,
     })
 }
 
-fn read_direct_requirements(theme: &ColorfulTheme) -> Result<Vec<String>> {
+fn read_direct_requirements(theme: &ColorfulTheme, i18n: &I18n) -> Result<Vec<String>> {
     let mut requirements = Vec::new();
     loop {
         let line: String = Input::with_theme(theme)
-            .with_prompt("Package requirement (blank to finish)")
+            .with_prompt(i18n.tr("direct_requirement.prompt"))
             .allow_empty(true)
             .interact_text()?;
         let line = line.trim();
@@ -247,15 +282,15 @@ fn read_direct_requirements(theme: &ColorfulTheme) -> Result<Vec<String>> {
     Ok(requirements)
 }
 
-fn select_output_format(theme: &ColorfulTheme) -> Result<OutputFormat> {
-    let choices = ["folder only", "zip"];
+fn select_output_format(theme: &ColorfulTheme, i18n: &I18n) -> Result<OutputFormat> {
+    let choices = [i18n.tr("output.zip"), i18n.tr("output.folder")];
     let selected = Select::with_theme(theme)
-        .with_prompt("Output format")
+        .with_prompt(i18n.tr("output_format.prompt"))
         .items(choices)
-        .default(1)
+        .default(0)
         .interact()?;
     Ok(match selected {
-        0 => OutputFormat::FolderOnly,
+        1 => OutputFormat::FolderOnly,
         _ => OutputFormat::Zip,
     })
 }
@@ -296,28 +331,57 @@ fn build_config(
     }
 }
 
-fn print_summary(cfg: &BuildConfig, output: &PathBuf) {
+fn print_summary(cfg: &BuildConfig, output: &PathBuf, i18n: &I18n) {
     println!();
-    println!("Summary");
-    println!("  Config file: {}", output.display());
-    println!("  Bundle name: {}", cfg.bundle.name);
-    println!("  Output dir : {}", cfg.bundle.output_dir.display());
-    println!("  Target     : {}", cfg.python.target);
-    println!("  Python     : {}", cfg.python.version);
-    println!("  Mode       : preinstall");
-    println!("  Archive    : {:?}", cfg.archive.format);
+    println!("{}", i18n.tr("summary.title"));
+    println!(
+        "  {}: {}",
+        i18n.tr("summary.config_file"),
+        output.display()
+    );
+    println!(
+        "  {}: {}",
+        i18n.tr("summary.bundle_name"),
+        cfg.bundle.name
+    );
+    println!(
+        "  {}: {}",
+        i18n.tr("summary.output_dir"),
+        cfg.bundle.output_dir.display()
+    );
+    println!("  Target: {}", cfg.python.target);
+    println!("  Python: {}", cfg.python.version);
+    println!("  {}: preinstall", i18n.tr("summary.mode"));
+    println!(
+        "  {}: {}",
+        i18n.tr("summary.archive"),
+        archive_label(cfg.archive.format, i18n)
+    );
     if cfg.dependencies.requirements.is_empty() && cfg.dependencies.requirements_file.is_none() {
-        println!("  Packages   : none");
+        println!(
+            "  {}: {}",
+            i18n.tr("summary.packages"),
+            i18n.tr("summary.none")
+        );
     } else {
         println!(
-            "  Packages   : {} inline",
-            cfg.dependencies.requirements.len()
+            "  {}: {} {}",
+            i18n.tr("summary.packages"),
+            cfg.dependencies.requirements.len(),
+            i18n.tr("summary.inline")
         );
         if let Some(path) = &cfg.dependencies.requirements_file {
-            println!("  Req file   : {}", path.display());
+            println!("  {}: {}", i18n.tr("summary.req_file"), path.display());
         }
     }
     println!();
+}
+
+fn archive_label(format: ArchiveFormat, i18n: &I18n) -> String {
+    match format {
+        ArchiveFormat::Zip => i18n.tr("output.zip"),
+        ArchiveFormat::None => i18n.tr("output.folder"),
+    }
 }
 
 fn package_requirements(preset: Preset, optional_features: &[OptionalFeature]) -> Vec<String> {

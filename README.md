@@ -16,7 +16,8 @@ Portable Python Builder は、インストール不要で持ち運べる Python 
 ## 特徴
 
 - 対話式ウィザードでポータブル Python 環境を作成
-- Python 3.10 / 3.11 / 3.12 系列の最新パッチを自動選択
+- Python 3.9 から 3.14 系列の最新パッチを自動選択
+- Wizard の表示言語を English / 日本語 から選択可能
 - Windows / Linux / macOS 向け target を選択可能
 - 用途別プリセットで追加ライブラリを簡単に選択
 - pip パッケージを `site-packages` に事前インストール
@@ -61,14 +62,15 @@ ppb wizard
 
 ウィザードでは次の項目を順に選択します。
 
-1. Bundle name
-2. Target OS
-3. CPU architecture
-4. Python version line
-5. Preset
-6. Optional features
-7. Additional packages
-8. Output format
+1. Language / 言語
+2. Bundle name
+3. Target OS
+4. CPU architecture
+5. Python version line
+6. Preset
+7. Optional features
+8. Additional packages
+9. Output format
 
 成功すると、標準では `dist/` 配下に成果物が生成されます。
 
