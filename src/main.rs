@@ -10,6 +10,7 @@ mod config;
 mod install;
 mod pbs;
 mod wheels;
+mod wizard;
 mod wrapper;
 
 use anyhow::Result;

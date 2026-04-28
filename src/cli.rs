@@ -1,8 +1,10 @@
 //! CLI 定義とコマンドディスパッチ。
 //!
 //! サブコマンド構成:
+//!   - 無引数          : 短いコマンド案内を表示
 //!   - `init`          : サンプル ppb.toml を生成（雛形）
 //!   - `build`         : 設定ファイルからポータブル Python バンドルを生成
+//!   - `wizard`        : 対話形式でポータブル Python バンドルを生成
 //!   - `list-releases` : python-build-standalone の最近のリリースを表示
 
 use anyhow::{Context, Result};
@@ -15,7 +17,7 @@ use crate::config::BuildConfig;
 #[command(name = "ppb", version, about = "Portable Python bundle builder")]
 pub struct Cli {
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -33,6 +35,11 @@ pub enum Command {
         #[arg(long)]
         no_cache: bool,
     },
+    /// 対話形式でポータブル Python バンドルを構築する。
+    Wizard {
+        #[arg(short, long, default_value = "ppb.toml")]
+        output: PathBuf,
+    },
     /// python-build-standalone の最近のリリースを一覧表示する。
     ListReleases {
         #[arg(long, default_value_t = 5)]
@@ -43,10 +50,30 @@ pub enum Command {
 /// CLI 引数を受け取り、対応するサブコマンドを呼び出す。
 pub fn run(cli: Cli) -> Result<()> {
     match cli.command {
-        Command::Init { output } => cmd_init(output),
-        Command::Build { config, no_cache } => cmd_build(config, no_cache),
-        Command::ListReleases { limit } => cmd_list_releases(limit),
+        None => {
+            print_short_usage();
+            Ok(())
+        }
+        Some(Command::Init { output }) => cmd_init(output),
+        Some(Command::Build { config, no_cache }) => cmd_build(config, no_cache),
+        Some(Command::Wizard { output }) => cmd_wizard(output),
+        Some(Command::ListReleases { limit }) => cmd_list_releases(limit),
     }
+}
+
+fn print_short_usage() {
+    println!(
+        "\
+Portable Python bundle builder
+
+Usage:
+  ppb wizard        Create a portable Python bundle interactively
+  ppb init          Write a sample ppb.toml
+  ppb build         Build from ppb.toml
+  ppb list-releases Show recent python-build-standalone releases
+
+Run `ppb --help` for all options."
+    );
 }
 
 /// `init`: サンプル設定ファイルを書き出す。既存ファイルは保護のため上書きしない。
@@ -71,6 +98,14 @@ fn cmd_build(config_path: PathBuf, no_cache: bool) -> Result<()> {
         .enable_all()
         .build()?;
     runtime.block_on(crate::pbs::build_bundle(cfg, no_cache))
+}
+
+/// `wizard`: 対話形式で設定を作成し、そのままビルドを走らせる。
+fn cmd_wizard(output: PathBuf) -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(crate::wizard::run(output))
 }
 
 /// `list-releases`: GitHub API を 1 回だけ叩く軽量処理なので current_thread で十分。

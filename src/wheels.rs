@@ -127,4 +127,3 @@ pub fn download_to_wheelhouse(cfg: &BuildConfig, dest: &Path) -> Result<()> {
     }
     Ok(())
 }
-

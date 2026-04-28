@@ -8,7 +8,7 @@
 //!   - tar.gz 展開
 //!   - バンドルビルド全体のオーケストレーション（`build_bundle`）
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{anyhow, bail, Context, Result};
 use indicatif::{ProgressBar, ProgressStyle};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -39,9 +39,7 @@ struct GhAsset {
 
 /// 共通の HTTP クライアント。User-Agent を必ず付与する。
 fn http_client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .build()?)
+    Ok(reqwest::Client::builder().user_agent(USER_AGENT).build()?)
 }
 
 /// `list-releases` サブコマンドの実装。最近のリリースをタグ名と共に表示する。
@@ -60,6 +58,65 @@ pub async fn list_recent_releases(limit: usize) -> Result<()> {
         println!("{}  ({} assets)  {}", r.tag_name, r.assets.len(), label);
     }
     Ok(())
+}
+
+/// 最新 PBS リリースから、指定 Python 系列 / target の最新パッチバージョンを解決する。
+pub async fn resolve_latest_python_version(line: &str, target: &str) -> Result<String> {
+    let client = http_client()?;
+    let release = fetch_latest_release(&client).await?;
+    let names: Vec<&str> = release
+        .assets
+        .iter()
+        .map(|asset| asset.name.as_str())
+        .collect();
+    latest_python_version_from_assets(&names, line, target).ok_or_else(|| {
+        anyhow!(
+            "最新リリース {} に Python {line}.x target {target} 向けの install_only アセットが見つかりません",
+            release.tag_name
+        )
+    })
+}
+
+/// アセット名一覧から指定系列の最大パッチバージョンを選ぶ。
+pub fn latest_python_version_from_assets(
+    asset_names: &[&str],
+    line: &str,
+    target: &str,
+) -> Option<String> {
+    let prefix = format!("cpython-{line}.");
+    let mut best: Option<(u32, String)> = None;
+
+    for name in asset_names {
+        if !name.starts_with(&prefix)
+            || !name.contains(target)
+            || !name.ends_with("-install_only.tar.gz")
+        {
+            continue;
+        }
+
+        let Some(version) = name
+            .strip_prefix("cpython-")
+            .and_then(|rest| rest.split('+').next())
+        else {
+            continue;
+        };
+        let Some(patch) = version
+            .split('.')
+            .nth(2)
+            .and_then(|patch| patch.parse::<u32>().ok())
+        else {
+            continue;
+        };
+
+        if best
+            .as_ref()
+            .is_none_or(|(best_patch, _)| patch > *best_patch)
+        {
+            best = Some((patch, version.to_string()));
+        }
+    }
+
+    best.map(|(_, version)| version)
 }
 
 /// 特定のリリースタグからリリース情報を取得する。
@@ -151,11 +208,9 @@ async fn download_with_progress(
     let total = resp.content_length().unwrap_or(expected_size);
     let pb = ProgressBar::new(total);
     pb.set_style(
-        ProgressStyle::with_template(
-            "{msg}\n[{bar:40.cyan/blue}] {bytes}/{total_bytes} ({eta})",
-        )
-        .unwrap()
-        .progress_chars("=>-"),
+        ProgressStyle::with_template("{msg}\n[{bar:40.cyan/blue}] {bytes}/{total_bytes} ({eta})")
+            .unwrap()
+            .progress_chars("=>-"),
     );
     pb.set_message(format!("ダウンロード中: {label}"));
 
@@ -175,10 +230,62 @@ async fn download_with_progress(
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::latest_python_version_from_assets;
+
+    #[test]
+    fn picks_latest_patch_for_line_and_target() {
+        let assets = [
+            "cpython-3.12.2+20240101-x86_64-pc-windows-msvc-install_only.tar.gz",
+            "cpython-3.12.7+20241016-x86_64-pc-windows-msvc-install_only.tar.gz",
+            "cpython-3.12.8+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz",
+            "cpython-3.11.9+20241016-x86_64-pc-windows-msvc-install_only.tar.gz",
+        ];
+
+        assert_eq!(
+            latest_python_version_from_assets(&assets, "3.12", "x86_64-pc-windows-msvc"),
+            Some("3.12.7".to_string())
+        );
+    }
+
+    #[test]
+    fn ignores_non_install_only_assets() {
+        let assets = [
+            "cpython-3.12.9+20241016-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+            "cpython-3.12.7+20241016-x86_64-pc-windows-msvc-install_only.tar.gz",
+        ];
+
+        assert_eq!(
+            latest_python_version_from_assets(&assets, "3.12", "x86_64-pc-windows-msvc"),
+            Some("3.12.7".to_string())
+        );
+    }
+
+    #[test]
+    fn skips_malformed_matching_assets() {
+        let assets = [
+            "cpython-3.12.bad+20241016-x86_64-pc-windows-msvc-install_only.tar.gz",
+            "cpython-3.12.8+20241016-x86_64-pc-windows-msvc-install_only.tar.gz",
+        ];
+
+        assert_eq!(
+            latest_python_version_from_assets(&assets, "3.12", "x86_64-pc-windows-msvc"),
+            Some("3.12.8".to_string())
+        );
+    }
+}
+
 /// PBS が各アセットと一緒に公開している `<asset>.sha256` を取得して検証する。
 /// ファイル形式は `"<hex>  <filename>"`。先頭の hex のみ使用。
 async fn verify_sha256(client: &reqwest::Client, file: &Path, sha_url: &str) -> Result<()> {
-    let expected_text = client.get(sha_url).send().await?.error_for_status()?.text().await?;
+    let expected_text = client
+        .get(sha_url)
+        .send()
+        .await?
+        .error_for_status()?
+        .text()
+        .await?;
     let expected = expected_text
         .split_whitespace()
         .next()
