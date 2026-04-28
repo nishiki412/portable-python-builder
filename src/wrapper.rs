@@ -56,7 +56,7 @@ fn write_unix(bundle_root: &Path, name: &str, entry: Option<&str>) -> Result<()>
          exec \"$DIR/python/bin/python3\" \"$@\"\n"
             .to_string()
     };
-    let path = bundle_root.join(name);
+    let path = unix_launcher_path(bundle_root, name);
     std::fs::write(&path, body)?;
     #[cfg(unix)]
     {
@@ -67,4 +67,35 @@ fn write_unix(bundle_root: &Path, name: &str, entry: Option<&str>) -> Result<()>
     }
     tracing::info!("ランチャを生成: {}", path.display());
     Ok(())
+}
+
+fn unix_launcher_path(bundle_root: &Path, name: &str) -> std::path::PathBuf {
+    let path = bundle_root.join(name);
+    if path.is_dir() {
+        let fallback = bundle_root.join(format!("{name}.sh"));
+        tracing::warn!(
+            "ランチャ名が既存ディレクトリと衝突するため変更: {} -> {}",
+            path.display(),
+            fallback.display()
+        );
+        fallback
+    } else {
+        path
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unix_launcher_path;
+
+    #[test]
+    fn appends_sh_when_unix_launcher_name_collides_with_python_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("python")).unwrap();
+
+        assert_eq!(
+            unix_launcher_path(tmp.path(), "python"),
+            tmp.path().join("python.sh")
+        );
+    }
 }
