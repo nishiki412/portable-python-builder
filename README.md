@@ -64,13 +64,12 @@ ppb wizard
 
 1. Language / 言語
 2. Bundle name
-3. Target OS
-4. CPU architecture
-5. Python version line
-6. Preset
-7. Optional features
-8. Additional packages
-9. Output format
+3. Target platform
+4. Python version line
+5. Preset
+6. Optional features
+7. Additional packages
+8. Output format
 
 成功すると、標準では `dist/` 配下に成果物が生成されます。
 

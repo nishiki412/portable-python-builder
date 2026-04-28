@@ -1,11 +1,10 @@
 {
   "language.prompt": "Language / 言語",
   "bundle_name.prompt": "Bundle name",
-  "target_os.prompt": "Target OS",
-  "cpu.prompt": "CPU architecture",
+  "target_platform.prompt": "Target platform",
   "python_line.prompt": "Python version line",
   "preset.prompt": "Preset",
-  "optional_features.prompt": "Optional features",
+  "optional_features.prompt": "Optional features (Space to select, Enter to confirm)",
   "additional_packages.prompt": "Additional packages",
   "requirements_path.prompt": "requirements.txt path",
   "direct_requirement.prompt": "Package requirement (blank to finish)",

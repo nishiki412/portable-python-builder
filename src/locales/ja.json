@@ -1,11 +1,10 @@
 {
   "language.prompt": "Language / 言語",
   "bundle_name.prompt": "バンドル名",
-  "target_os.prompt": "対象OS",
-  "cpu.prompt": "CPUアーキテクチャ",
+  "target_platform.prompt": "対象環境",
   "python_line.prompt": "Pythonバージョン系列",
   "preset.prompt": "プリセット",
-  "optional_features.prompt": "追加機能",
+  "optional_features.prompt": "追加機能（Spaceで選択、Enterで決定）",
   "additional_packages.prompt": "追加パッケージ",
   "requirements_path.prompt": "requirements.txt のパス",
   "direct_requirement.prompt": "パッケージ指定（空欄で終了）",

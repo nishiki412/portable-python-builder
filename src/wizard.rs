@@ -16,16 +16,12 @@ const DEFAULT_OUTPUT_DIR: &str = "./dist";
 const PYTHON_LINES: [&str; 6] = ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TargetOsChoice {
-    Windows,
-    Linux,
-    Macos,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CpuChoice {
-    X86_64,
-    Aarch64,
+enum TargetPlatform {
+    WindowsX86_64,
+    LinuxX86_64,
+    LinuxAarch64,
+    MacosX86_64,
+    MacosAarch64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,9 +65,8 @@ pub async fn run(output: PathBuf) -> Result<()> {
         .default(DEFAULT_BUNDLE_NAME.to_string())
         .interact_text()?;
 
-    let target_os = select_target_os(&theme, &i18n)?;
-    let cpu = select_cpu(&theme, &i18n, target_os)?;
-    let target = target_triple(target_os, cpu)?;
+    let target_platform = select_target_platform(&theme, &i18n)?;
+    let target = target_triple(target_platform);
 
     let python_line = select_python_line(&theme, &i18n)?;
     let preset = select_preset(&theme, &i18n)?;
@@ -155,34 +150,25 @@ fn select_language(theme: &ColorfulTheme) -> Result<Language> {
     })
 }
 
-fn select_target_os(theme: &ColorfulTheme, i18n: &I18n) -> Result<TargetOsChoice> {
-    let choices = ["Windows", "Linux", "macOS"];
+fn select_target_platform(theme: &ColorfulTheme, i18n: &I18n) -> Result<TargetPlatform> {
+    let choices = [
+        "Windows x86_64",
+        "Linux x86_64",
+        "Linux aarch64",
+        "macOS x86_64",
+        "macOS aarch64",
+    ];
     let selected = Select::with_theme(theme)
-        .with_prompt(i18n.tr("target_os.prompt"))
+        .with_prompt(i18n.tr("target_platform.prompt"))
         .items(choices)
         .default(0)
         .interact()?;
     Ok(match selected {
-        0 => TargetOsChoice::Windows,
-        1 => TargetOsChoice::Linux,
-        _ => TargetOsChoice::Macos,
-    })
-}
-
-fn select_cpu(theme: &ColorfulTheme, i18n: &I18n, os: TargetOsChoice) -> Result<CpuChoice> {
-    let choices: &[&str] = if os == TargetOsChoice::Windows {
-        &["x86_64"]
-    } else {
-        &["x86_64", "aarch64"]
-    };
-    let selected = Select::with_theme(theme)
-        .with_prompt(i18n.tr("cpu.prompt"))
-        .items(choices)
-        .default(0)
-        .interact()?;
-    Ok(match choices[selected] {
-        "x86_64" => CpuChoice::X86_64,
-        _ => CpuChoice::Aarch64,
+        0 => TargetPlatform::WindowsX86_64,
+        1 => TargetPlatform::LinuxX86_64,
+        2 => TargetPlatform::LinuxAarch64,
+        3 => TargetPlatform::MacosX86_64,
+        _ => TargetPlatform::MacosAarch64,
     })
 }
 
@@ -418,47 +404,39 @@ fn optional_feature_packages(feature: OptionalFeature) -> &'static [&'static str
     }
 }
 
-fn target_triple(os: TargetOsChoice, cpu: CpuChoice) -> Result<String> {
-    let target = match (os, cpu) {
-        (TargetOsChoice::Windows, CpuChoice::X86_64) => "x86_64-pc-windows-msvc",
-        (TargetOsChoice::Windows, CpuChoice::Aarch64) => {
-            bail!("Windows aarch64 は初期対応外です")
-        }
-        (TargetOsChoice::Linux, CpuChoice::X86_64) => "x86_64-unknown-linux-gnu",
-        (TargetOsChoice::Linux, CpuChoice::Aarch64) => "aarch64-unknown-linux-gnu",
-        (TargetOsChoice::Macos, CpuChoice::X86_64) => "x86_64-apple-darwin",
-        (TargetOsChoice::Macos, CpuChoice::Aarch64) => "aarch64-apple-darwin",
+fn target_triple(platform: TargetPlatform) -> String {
+    let target = match platform {
+        TargetPlatform::WindowsX86_64 => "x86_64-pc-windows-msvc",
+        TargetPlatform::LinuxX86_64 => "x86_64-unknown-linux-gnu",
+        TargetPlatform::LinuxAarch64 => "aarch64-unknown-linux-gnu",
+        TargetPlatform::MacosX86_64 => "x86_64-apple-darwin",
+        TargetPlatform::MacosAarch64 => "aarch64-apple-darwin",
     };
-    Ok(target.to_string())
+    target.to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        build_config, package_requirements, target_triple, CpuChoice, OptionalFeature,
-        OutputFormat, Preset, TargetOsChoice,
+        build_config, package_requirements, target_triple, OptionalFeature, OutputFormat, Preset,
+        TargetPlatform,
     };
     use crate::config::{ArchiveFormat, DependencyMode};
 
     #[test]
     fn maps_target_triples() {
         assert_eq!(
-            target_triple(TargetOsChoice::Windows, CpuChoice::X86_64).unwrap(),
+            target_triple(TargetPlatform::WindowsX86_64),
             "x86_64-pc-windows-msvc"
         );
         assert_eq!(
-            target_triple(TargetOsChoice::Linux, CpuChoice::Aarch64).unwrap(),
+            target_triple(TargetPlatform::LinuxAarch64),
             "aarch64-unknown-linux-gnu"
         );
         assert_eq!(
-            target_triple(TargetOsChoice::Macos, CpuChoice::Aarch64).unwrap(),
+            target_triple(TargetPlatform::MacosAarch64),
             "aarch64-apple-darwin"
         );
-    }
-
-    #[test]
-    fn rejects_windows_aarch64() {
-        assert!(target_triple(TargetOsChoice::Windows, CpuChoice::Aarch64).is_err());
     }
 
     #[test]
