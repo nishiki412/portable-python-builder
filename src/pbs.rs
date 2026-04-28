@@ -392,7 +392,12 @@ pub async fn build_bundle(cfg: BuildConfig, no_cache: bool) -> Result<()> {
             crate::install::preinstall_into_bundle(&cfg, &python_dir, target_os)?;
         }
         DependencyMode::Wheelhouse => {
-            crate::wheels::download_to_wheelhouse(&cfg, &bundle_root.join("wheels"))?;
+            crate::wheels::download_to_wheelhouse(
+                &cfg,
+                &python_dir,
+                target_os,
+                &bundle_root.join("wheels"),
+            )?;
         }
     }
 
