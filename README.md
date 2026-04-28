@@ -1,27 +1,37 @@
 # Portable Python Builder
 
-`portable-python-builder` は、配布先 PC に Python をインストールせずに使えるポータブル Python バンドルを作成する CLI です。  
-`astral-sh/python-build-standalone` の `install_only` ビルドを取得し、必要な wheel を同梱して、展開するだけで動くディレクトリと zip を生成します。
+Portable Python Builder は、インストール不要で持ち運べる Python 環境を作成する CLI ツールです。
+
+`astral-sh/python-build-standalone` の `install_only` ビルドをベースに、Python 本体、必要な pip パッケージ、起動用スクリプトをまとめたフォルダまたは zip を生成します。生成した成果物は、配布先 PC に展開するだけで利用できます。
 
 バイナリ名は `ppb` です。
 
-## 主な機能
+## 目的
 
-- 対話式ウィザードによるポータブル Python 環境の作成
-- Python バージョンと配布先 OS / CPU を指定してランタイムを取得
-- `python-build-standalone` のリリースタグ固定、または最新リリースの自動解決
-- wheel の事前インストール、または wheelhouse 形式での同梱
-- Windows 用 `.bat` または Unix 用シェルランチャの生成
-- zip アーカイブの生成
-- ダウンロード済み PBS アーカイブのキャッシュ
+- 配布先 PC に Python をインストールせずに Python 環境を使いたい
+- Windows / Linux / macOS 向けの Python 実行環境をビルド機で作りたい
+- `requests`, `pandas`, `fastapi` などのライブラリを事前に同梱したい
+- 社内配布やオフライン環境向けに、展開するだけで動く Python 環境を用意したい
 
-## 前提
+## 特徴
+
+- 対話式ウィザードでポータブル Python 環境を作成
+- Python 3.10 / 3.11 / 3.12 系列の最新パッチを自動選択
+- Windows / Linux / macOS 向け target を選択可能
+- 用途別プリセットで追加ライブラリを簡単に選択
+- pip パッケージを `site-packages` に事前インストール
+- フォルダ出力または zip 出力を選択可能
+- PBS アーカイブをローカルキャッシュして再利用
+- 設定ファイル `ppb.toml` による再現可能なビルド
+
+## 前提条件
 
 - Rust / Cargo
-- ビルド側 PC の Python 3 と pip
 - インターネット接続
 
-依存パッケージの同梱にはホスト側の `python3 -m pip` または `python -m pip` を使用します。配布先向け wheel が存在しないパッケージはビルドに失敗します。
+依存パッケージの同梱には、ダウンロードした PBS Python 自身の `pip` を使用します。ホスト側の Python / pip は使用しません。
+
+そのため、選択した target OS / CPU の Python がビルド機上で実行できる必要があります。例えば Linux 上で Windows target の Python を実行する構成は、そのままでは依存パッケージの事前インストールに失敗します。
 
 ## インストール
 
@@ -29,52 +39,110 @@
 cargo build --release
 ```
 
-生成された CLI は次の場所にあります。
+ビルド後の実行ファイル:
 
 ```sh
 ./target/release/ppb
 ```
 
-開発中は `cargo run --` 経由でも実行できます。
+開発中は `cargo run --` でも実行できます。
 
 ```sh
-cargo run -- init
-cargo run -- build
+cargo run -- --help
 ```
 
-## 使い方
+## クイックスタート
 
-### 対話式で作成
+対話式でポータブル Python 環境を作成します。
 
 ```sh
 ppb wizard
 ```
 
-`wizard` は対象 OS、CPU、Python バージョン系列、用途別プリセット、追加パッケージ、出力形式を順に選択し、`ppb.toml` を生成してビルドを開始します。
+ウィザードでは次の項目を順に選択します。
 
-無引数の `ppb` は対話式を開始せず、短いコマンド案内を表示します。
+1. Bundle name
+2. Target OS
+3. CPU architecture
+4. Python version line
+5. Preset
+6. Optional features
+7. Additional packages
+8. Output format
 
-### 1. 設定ファイルを生成
+成功すると、標準では `dist/` 配下に成果物が生成されます。
 
-```sh
-ppb init
+```text
+dist/
+  Python/
+    python/
+    python.bat   # Windows target の場合
+  Python.zip     # zip 出力を選んだ場合
 ```
 
-カレントディレクトリに `ppb.toml` が作成されます。既に同名ファイルがある場合は上書きしません。
+Unix 系 target の場合、ランチャは拡張子なしの実行可能シェルスクリプトになります。
 
-出力先を指定する場合:
+## コマンド
 
 ```sh
-ppb init --output my-ppb.toml
+ppb
 ```
 
-### 2. 設定を編集
+短いコマンド案内を表示します。
 
-最小構成の例です。
+```sh
+ppb wizard [--output ppb.toml]
+```
+
+対話式で `ppb.toml` を生成し、ビルドを開始します。
+
+```sh
+ppb init [--output ppb.toml]
+```
+
+サンプル設定ファイルを生成します。既存ファイルは上書きしません。
+
+```sh
+ppb build [--config ppb.toml] [--no-cache]
+```
+
+設定ファイルからバンドルを作成します。
+
+```sh
+ppb list-releases [--limit 5]
+```
+
+`python-build-standalone` の最近のリリースを表示します。
+
+## Wizard のプリセット
+
+`ppb wizard` では用途別プリセットを選択できます。
+
+| Preset | 内容 |
+| --- | --- |
+| Base | 追加ライブラリなし |
+| Automation | Excel、ファイル操作、Web取得、業務自動化 |
+| DataScience | CSV、数値解析、グラフ、軽い機械学習 |
+| WebServer | FastAPI、APIサーバ、ローカルWebアプリ |
+| Custom | requirements.txt または直接入力 |
+
+Optional features:
+
+| Feature | 内容 |
+| --- | --- |
+| Notebook | JupyterLab / Notebook |
+| Streamlit | Streamlit アプリ |
+| Measurement tools | 進捗表示、リソース計測、リッチ表示 |
+| Dev tools | IPython、pytest、ruff |
+| GUI tools | PySide6 |
+
+## 設定ファイル
+
+`ppb.toml` を直接編集してビルドすることもできます。
 
 ```toml
 [bundle]
-name = "myapp-python"
+name = "Python"
 output_dir = "./dist"
 
 [python]
@@ -85,7 +153,8 @@ release_tag = ""
 [dependencies]
 mode = "preinstall"
 requirements = [
-    "requests==2.32.3",
+    "requests",
+    "pandas",
 ]
 
 [wrapper]
@@ -95,67 +164,19 @@ name = "python"
 format = "zip"
 ```
 
-### 3. バンドルを作成
+主な設定項目:
 
-```sh
-ppb build
-```
-
-設定ファイルを指定する場合:
-
-```sh
-ppb build --config my-ppb.toml
-```
-
-キャッシュを使わず PBS アーカイブを再ダウンロードする場合:
-
-```sh
-ppb build --no-cache
-```
-
-成功すると、設定例では次の成果物が生成されます。
-
-```text
-dist/
-  myapp-python/
-    python/
-    python.bat
-  myapp-python.zip
-```
-
-Unix 系 target の場合、ランチャは拡張子なしの実行可能シェルスクリプトになります。
-
-## コマンド
-
-```sh
-ppb init [--output ppb.toml]
-ppb build [--config ppb.toml] [--no-cache]
-ppb wizard [--output ppb.toml]
-ppb list-releases [--limit 5]
-```
-
-`list-releases` は `python-build-standalone` の最近のリリースを表示します。
-
-```sh
-ppb list-releases --limit 10
-```
-
-## 設定項目
-
-### `[bundle]`
-
-| 項目 | 説明 |
-| --- | --- |
-| `name` | 出力ディレクトリ名と zip 名のベース |
-| `output_dir` | 成果物の出力先 |
-
-### `[python]`
-
-| 項目 | 説明 |
-| --- | --- |
-| `version` | CPython バージョン。`3.12.7` のような `X.Y.Z` 形式 |
-| `target` | 配布先 target triple |
-| `release_tag` | PBS リリースタグ。空文字列なら最新リリースを使用 |
+| セクション | 項目 | 説明 |
+| --- | --- | --- |
+| `bundle` | `name` | 出力ディレクトリ名と zip 名 |
+| `bundle` | `output_dir` | 成果物の出力先 |
+| `python` | `version` | CPython バージョン |
+| `python` | `target` | 配布先 target triple |
+| `python` | `release_tag` | PBS リリースタグ。空なら最新 |
+| `dependencies` | `mode` | `preinstall` または `wheelhouse` |
+| `dependencies` | `requirements` | 同梱する pip パッケージ |
+| `dependencies` | `requirements_file` | requirements ファイル |
+| `archive` | `format` | `zip` または `none` |
 
 サポート対象 target:
 
@@ -165,64 +186,28 @@ ppb list-releases --limit 10
 - `x86_64-apple-darwin`
 - `aarch64-apple-darwin`
 
-### `[dependencies]`
-
-| 項目 | 説明 |
-| --- | --- |
-| `mode` | `preinstall` または `wheelhouse` |
-| `requirements` | インラインで指定する requirements |
-| `requirements_file` | 外部 requirements ファイルへのパス |
-
-`preinstall` は wheel を `site-packages` に展開し、配布先でそのまま import できる状態にします。  
-`wheelhouse` は `wheels/` ディレクトリに wheel を集めます。
-
-`requirements` と `requirements_file` は併用できます。
-
-```toml
-[dependencies]
-mode = "wheelhouse"
-requirements = ["requests==2.32.3"]
-requirements_file = "requirements.txt"
-```
-
-### `[wrapper]`
-
-| 項目 | 説明 |
-| --- | --- |
-| `name` | 生成するランチャ名 |
-| `entry_script` | 任意。指定すると REPL ではなくそのスクリプトを起動 |
-
-`entry_script` はバンドルルートからの相対パスで指定します。
-
-```toml
-[wrapper]
-name = "run"
-entry_script = "app/main.py"
-```
-
-### `[archive]`
-
-| 項目 | 説明 |
-| --- | --- |
-| `format` | `zip` または `none` |
-
-`none` を指定すると、展開済みディレクトリだけを残して zip 生成をスキップします。
-
 ## キャッシュ
 
-PBS アーカイブは次の優先順位で決まるディレクトリにキャッシュされます。
+PBS アーカイブは次の優先順位でキャッシュ先を決定します。
 
 1. `PPB_CACHE_DIR`
 2. `$HOME/.cache/ppb`
 3. `./.ppb-cache`
 
-キャッシュを無視して再取得したい場合は `ppb build --no-cache` を使用してください。
+キャッシュを無視して再ダウンロードする場合:
+
+```sh
+ppb build --no-cache
+```
 
 ## 注意点
 
-- クロスビルドでは配布先 Python 自体はビルド側で実行しません。
-- 依存解決は pip に委譲し、sdist へのフォールバックは許可しません。
-- 対象プラットフォーム向け wheel が公開されていないパッケージは同梱できません。
+- 依存パッケージの同梱時は、ダウンロードした PBS Python 本体をビルド側で実行します。
+- ホスト側の Python / pip は使用しません。
+- target OS / CPU がビルド機で実行できない場合、依存パッケージの事前インストールはできません。
+- 依存解決は pip に委譲します。
+- sdist へのフォールバックは許可しません。
+- 対象プラットフォーム向け wheel がないパッケージはビルドに失敗します。
 - 既存の出力ディレクトリはビルド時に削除して再作成します。
 
 ## 開発
@@ -232,3 +217,7 @@ cargo fmt
 cargo test
 cargo run -- --help
 ```
+
+設計メモ:
+
+- [対話式 Portable Python 作成 CLI 設計](docs/interactive-cli-design.md)

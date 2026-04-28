@@ -26,6 +26,5 @@ flate2 = "1"
 zstd = "0.13"
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 tempfile = "3"
-which = "8.0.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
